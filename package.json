@@ -1,0 +1,26 @@
+{
+  "name": "torch-vpn",
+  "productName": "Torch VPN",
+  "version": "0.1.0",
+  "description": "VPN для выбранных приложений или всего компьютера",
+  "author": "0xkernveil",
+  "license": "GPL-3.0-only",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "build": "node scripts/build.cjs",
+    "smoke": "electron scripts/smoke.cjs",
+    "core": "node scripts/core.cjs"
+  },
+  "devDependencies": {
+    "electron": "44.13.3",
+    "electron-builder": "26.18.1",
+    "sharp": "0.35.6"
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "semver@7": "7.8.6",
+    "minimatch@>=7": "11.0.19"
+  }
+}

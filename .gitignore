@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.tools/
+vendor/
+.DS_Store
+*.log
+*.conf
+*.vpn
+.env*
+*.key
+*.pem
