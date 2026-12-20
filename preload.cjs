@@ -9,4 +9,5 @@ for (const name of ['state', 'apps', 'importProfile', 'add', 'configure', 'toggl
   };
 }
 bridge.onStatus = (callback) => ipcRenderer.on('status', (_, data) => callback(data));
+bridge.onTraffic = (callback) => ipcRenderer.on('traffic', (_, samples) => callback(samples));
 contextBridge.exposeInMainWorld('torch', bridge);

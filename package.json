@@ -1,7 +1,7 @@
 {
   "name": "torch-vpn",
   "productName": "Torch VPN",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "VPN для выбранных приложений или всего компьютера",
   "author": "0xkernveil",
   "license": "GPL-3.0-only",

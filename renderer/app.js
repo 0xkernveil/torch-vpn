@@ -127,6 +127,47 @@ function elapsed() {
     .join(':');
 }
 setInterval(elapsed, 1000);
+function speed(bytes) {
+  const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s', 'TiB/s'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return bytes.toFixed(unit === 0 || bytes >= 100 ? 0 : bytes >= 10 ? 1 : 2) + ' ' + units[unit];
+}
+function drawTraffic() {
+  if (!$('#traffic')) return;
+  const samples = state.traffic;
+  const last = samples.at(-1);
+  $('#download').textContent = last ? speed(last.down) : '—';
+  $('#upload').textContent = last ? speed(last.up) : '—';
+  const values = samples.map((s) => s.down + s.up);
+  const max = Math.max(1, ...values);
+  const start = (60 - values.length) * 4;
+  const line = values
+    .map((v, i) => (i ? 'L' : 'M') + (start + i * 4) + ' ' + (29 - (25 * v) / max).toFixed(1))
+    .join(' ');
+  $('#curve').setAttribute('d', line);
+  $('#fill').setAttribute('d', line ? line + ' L236 30 H' + start + ' Z' : '');
+  $('#tip').setAttribute('visibility', last ? 'visible' : 'hidden');
+  $('#tip').setAttribute('cy', last ? 29 - (25 * values.at(-1)) / max : 29);
+}
+const trafficBar = `<div id="traffic" title="Трафик приложений через VPN · приём и отправка за последнюю минуту">
+  <span aria-label="Приём"><b aria-hidden="true">↓</b><span id="download"></span></span>
+  <svg aria-hidden="true" viewBox="-3 0 242 34" preserveAspectRatio="none">
+    <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".42"/><stop offset="1" stop-color="currentColor" stop-opacity=".04"/></linearGradient></defs>
+    <path d="M0 29H236" stroke="#303035"/>
+    <path id="fill" fill="url(#fade)"/>
+    <path id="curve" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <circle id="tip" cx="236" r="2.7" fill="currentColor"/>
+  </svg>
+  <span aria-label="Отправка"><b aria-hidden="true">↑</b><span id="upload"></span></span></div>`;
+api.onTraffic((samples) => {
+  if (state?.phase !== 'online') return;
+  state = { ...state, traffic: samples };
+  drawTraffic();
+});
 function home() {
   page = 'home';
   const [title, subtitle, action] = statuses[state.phase],
@@ -146,8 +187,10 @@ function home() {
     <div class="group">
       ${row('routes', all ? 'pc' : 'apps', all ? 'Всё через VPN' : 'Через VPN только выбранные', all ? 'Все приложения на компьютере' : names)}
       ${row('profile', 'server', state.profile.host, state.profile.protocol + ' · ' + state.profile.port)}
-    </div>`;
+    </div>
+    ${state.phase === 'online' ? trafficBar : ''}`;
   elapsed();
+  drawTraffic();
 }
 async function scan() {
   const id = ++scanID;

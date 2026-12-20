@@ -648,3 +648,37 @@ dialog textarea {
     transition: none !important;
   }
 }
+#traffic {
+  margin: 15px 3px -4px;
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) 90px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.25px;
+  white-space: nowrap;
+}
+#traffic svg {
+  color: #62d9b2;
+  width: 100%;
+  height: 34px;
+}
+#traffic > span:last-child {
+  text-align: right;
+}
+#traffic b {
+  color: #72dfbd;
+  font-weight: 620;
+  margin-right: 4px;
+  font-size: 16px;
+}
+@media (max-height: 680px) {
+  #traffic {
+    margin-top: 8px;
+  }
+  #traffic svg {
+    height: 28px;
+  }
+}

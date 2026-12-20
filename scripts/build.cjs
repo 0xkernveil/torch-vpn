@@ -44,6 +44,7 @@ build({
       'renderer/**',
       'lib/*.cjs',
       'assets/light.webp',
+      'assets/icon.png',
       'LICENSE',
       'NOTICE.md',
       'package.json',
@@ -65,6 +66,7 @@ build({
     dmg: { title: 'Torch VPN', sign: false },
     win: { icon: 'assets/icon.ico', signExecutable: false },
     nsis: {
+      include: 'scripts/update.nsh',
       oneClick: true,
       perMachine: false,
       deleteAppDataOnUninstall: false,

@@ -187,6 +187,7 @@ func checkLoopback(t *testing.T, options string, v3 bool) {
 	if err != nil {
 		t.Fatal("core rejected the generated configuration")
 	}
+	meter := meterVPN(cfg.Proxies)
 	proxy := cfg.Proxies["TORCH"]
 	if proxy == nil || !proxy.SupportUDP() {
 		t.Fatal("missing TORCH UDP outbound")
@@ -198,6 +199,7 @@ func checkLoopback(t *testing.T, options string, v3 bool) {
 		t.Fatal(err)
 	}
 	defer pc.Close()
+	var sent int64
 	deadline, _ := ctx.Deadline()
 	if err := pc.SetDeadline(deadline); err != nil {
 		t.Fatal(err)
@@ -207,6 +209,7 @@ func checkLoopback(t *testing.T, options string, v3 bool) {
 	// receives it or the bounded test context expires.
 	var packet []byte
 	for packet == nil {
+		sent += int64(len(payload))
 		if _, err := pc.WriteTo(payload, meta.UDPAddr()); err != nil {
 			t.Fatal(err)
 		}
@@ -253,5 +256,8 @@ func checkLoopback(t *testing.T, options string, v3 bool) {
 			t.Fatal("unexpected UDP echo at TORCH")
 		}
 		break
+	}
+	if up, down := meter.Total(); up != sent || down != int64(len(payload)) {
+		t.Fatalf("VPN counters got up=%d down=%d, expected %d and %d", up, down, sent, len(payload))
 	}
 }

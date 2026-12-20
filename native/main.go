@@ -111,12 +111,14 @@ func serve(c net.Conn, data []byte) {
 		return
 	}
 	defer executor.Shutdown()
+	meter := meterVPN(cfg.Proxies)
 	executor.ApplyConfig(cfg, true)
 	if !listener.GetTunConf().Enable {
 		fmt.Fprintln(c, "tun")
 		return
 	}
 	fmt.Fprintln(c, "checking")
+	started := false
 	for ctx.Err() == nil {
 		if !probe(ctx) {
 			if ctx.Err() == nil {
@@ -125,6 +127,10 @@ func serve(c net.Conn, data []byte) {
 			return
 		}
 		fmt.Fprintln(c, "online")
+		if !started {
+			started = true
+			go reportTraffic(ctx, c, meter)
+		}
 		select {
 		case <-ctx.Done():
 			return

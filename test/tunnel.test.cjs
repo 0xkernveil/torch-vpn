@@ -99,3 +99,39 @@ if (process.env.TORCH_CORE)
       assert.match(states[1][1], /отклонил/);
     },
   );
+
+test(
+  'Traffic frames handle split and coalesced packets, reject invalid values and stop on EOF',
+  { timeout: 5000 },
+  async (t) => {
+    const dir = setup(t),
+      events = [];
+    const session = startTunnel(
+      'test',
+      dir,
+      {},
+      (status, data) => events.push([status, data]),
+      (_, args) => {
+        const [port, file] = args;
+        const token = fs.readFileSync(file, 'utf8');
+        const socket = net.connect(+port, '127.0.0.1', () => socket.write(token + '\n'));
+        socket.once('data', () => {
+          socket.write('online\ntraffic 400');
+          setTimeout(
+            () => socket.end('0 320\ntraffic -1 5\ntraffic 9 not-a-number\ntraffic 0 0\noffline\n'),
+            10,
+          );
+        });
+        return new EventEmitter();
+      },
+    );
+    await session.done;
+    assert.deepEqual(
+      events.map((x) => x[0]),
+      ['starting', 'online', 'traffic', 'traffic', 'off'],
+    );
+    assert.deepEqual(events[2][1], { down: 4000, up: 320 });
+    assert.deepEqual(events[3][1], { down: 0, up: 0 });
+    assert.match(events[4][1], /Нет ответа/);
+  },
+);

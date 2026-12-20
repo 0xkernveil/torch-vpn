@@ -1,5 +1,16 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, clipboard } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  dialog,
+  ipcMain,
+  safeStorage,
+  clipboard,
+  Tray,
+  nativeImage,
+  shell,
+} = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -25,6 +36,9 @@ let prefs = blank(),
   phase = 'off',
   since = 0,
   message = '';
+let tray,
+  quitting = false;
+const history = [];
 const catalog = new Map();
 const key = (p) => (windows ? p.toLowerCase() : p);
 function remember(item) {
@@ -63,6 +77,7 @@ function snapshot() {
     version: app.getVersion(),
     phase,
     since,
+    traffic: history,
     message,
     profile: profile && { host: profile.host, port: profile.port, protocol: profile.protocol },
     mode: prefs.mode,
@@ -70,11 +85,23 @@ function snapshot() {
     configured: prefs.configured,
   };
 }
-function notify(status, error = '') {
+function sendTraffic() {
+  if (window && !window.isDestroyed() && window.isVisible()) window.webContents.send('traffic', history);
+}
+function notify(status, detail = '') {
+  if (status === 'traffic') {
+    if (phase !== 'online') return;
+    history.push(detail);
+    if (history.length > 60) history.shift();
+    sendTraffic();
+    return;
+  }
+  if (status !== 'online') history.length = 0;
   if (status === 'off') session = null;
   if (status === 'online' && phase !== 'online') since = Date.now();
   phase = status;
-  message = error;
+  message = detail;
+  updateTray();
   if (window && !window.isDestroyed()) window.webContents.send('status', snapshot());
 }
 
@@ -192,6 +219,48 @@ const actions = {
     return snapshot();
   },
 };
+function showWindow() {
+  if (quitting || !window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  sendTraffic();
+}
+function updateTray() {
+  if (!tray || tray.isDestroyed() || quitting) return;
+  const status =
+    phase === 'online'
+      ? prefs.mode === 'all'
+        ? 'Всё через VPN'
+        : 'VPN для выбранных приложений'
+      : phase === 'off'
+        ? 'VPN выключен'
+        : phase === 'stopping'
+          ? 'Отключение…'
+          : 'Подключение…';
+  tray.setToolTip('Torch VPN · ' + status);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Torch VPN ' + app.getVersion(), enabled: false },
+      { label: status, enabled: false },
+      { type: 'separator' },
+      { label: 'Открыть Torch VPN', click: showWindow },
+      {
+        label: 'Скачать обновление…',
+        click: () => shell.openExternal('https://github.com/0xkernveil/torch-vpn/releases'),
+      },
+      { type: 'separator' },
+      { label: 'Выйти из Torch VPN', click: () => app.quit() },
+    ]),
+  );
+}
+function createTray() {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets/icon.png'));
+  if (icon.isEmpty()) return;
+  tray = new Tray(icon.resize({ width: windows ? 32 : 18 }));
+  if (windows) tray.on('click', showWindow);
+  updateTray();
+}
 function createWindow() {
   window = new BrowserWindow({
     width: 460,
@@ -216,21 +285,29 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false));
+  window.on('close', (event) => {
+    if (quitting || !tray || tray.isDestroyed()) return;
+    event.preventDefault();
+    window.hide();
+  });
   window.once('ready-to-show', () => window.show());
   window.loadFile(page);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => {
-    window?.restore();
-    window?.focus();
-  });
+  app.on('second-instance', showWindow);
+  app.on('activate', showWindow);
   app.on('before-quit', (event) => {
     if (session) {
       event.preventDefault();
+      if (quitting) return;
+      quitting = true;
       session.stop().then(() => app.quit());
+      return;
     }
+    quitting = true;
+    tray?.destroy();
   });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
@@ -258,6 +335,7 @@ else {
         }
       });
     }
+    createTray();
     createWindow();
   });
 }

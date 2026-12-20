@@ -1,7 +1,7 @@
 'use strict';
 // Exercise the real sandboxed renderer, bridge, IPC and profile parser. Replace
 // the keychain, inventory and privileged launch so CI cannot change routes.
-const { app, safeStorage } = require('electron');
+const { app, safeStorage, Tray } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -30,12 +30,33 @@ const rows = [
   kind: 'folder',
 }));
 require('../lib/apps.cjs').discoverApps = async () => rows;
-let calls = 0;
+let calls = 0,
+  stops = 0,
+  trayMenu,
+  report;
+const setContextMenu = Tray.prototype.setContextMenu;
+Tray.prototype.setContextMenu = function (menu) {
+  trayMenu = menu;
+  return setContextMenu.call(this, menu);
+};
+function trayClick(label) {
+  const item = trayMenu.items.find((i) => i.label === label);
+  assert.ok(item);
+  item.click();
+}
 require('../lib/tunnel.cjs').startTunnel = (_, __, config, notify) => {
   calls++;
+  report = notify;
   assert.equal(config.rules.at(-1), calls === 1 ? 'MATCH,DIRECT' : 'MATCH,TORCH');
   setTimeout(() => notify('online'), 60);
-  return { stop: async () => notify('off') };
+  return {
+    stop: async () => {
+      stops++;
+      notify('stopping');
+      await wait(30);
+      notify('off');
+    },
+  };
 };
 const origExists = fs.existsSync;
 fs.existsSync = (p) =>
@@ -101,8 +122,45 @@ app.once('browser-window-created', (_, win) => {
       await click('save');
       await wait(130);
       assert.equal(await js("document.querySelector('h1').textContent"), 'VPN подключён');
+      assert.ok(trayMenu.items.some((i) => i.label === 'VPN для выбранных приложений'));
+      win.close();
+      await wait(100);
+      assert.equal(win.isDestroyed(), false);
+      assert.equal(win.isVisible(), false);
+      assert.equal(stops, 0);
+      for (let i = 0; i < 60; i++) {
+        report('traffic', {
+          down: Math.round(
+            1000 *
+              (20 +
+                12 * Math.sin(i) +
+                400 * Math.exp(-((i - 24) ** 2) / 3) +
+                1900 * Math.exp(-((i - 47) ** 2) / 10) +
+                800 * Math.exp(-((i - 56) ** 2) / 7)),
+          ),
+          up: 3200,
+        });
+      }
+      report('traffic', { down: 1247805, up: 3809 });
+      trayClick('Открыть Torch VPN');
+      await wait(150);
+      assert.ok(win.isVisible());
+      assert.equal(await js("document.querySelector('#download').textContent"), '1.19 MiB/s');
+      assert.equal(await js("document.querySelector('#upload').textContent"), '3.72 KiB/s');
+      assert.equal(await js("document.querySelector('#curve').getAttribute('d').split('L').length"), 60);
       await shot('online');
+      win.setContentSize(400, 625);
+      await shot('compact');
+      assert.ok(await js("document.querySelector('#traffic').getBoundingClientRect().bottom<=innerHeight"));
+      win.setContentSize(460, 750);
+      win.close();
+      app.emit('second-instance');
+      await wait(100);
+      assert.ok(win.isVisible());
+      assert.equal(stops, 0);
       await click('toggle');
+      assert.equal(await js("document.querySelector('#traffic')"), null);
+      assert.equal(stops, 1);
       await shot('off');
       await click('routes');
       await click('all');
@@ -111,13 +169,29 @@ app.once('browser-window-created', (_, win) => {
       await click('toggle');
       await wait(130);
       assert.equal(calls, 2);
+      assert.equal(await js("document.querySelector('#download').textContent"), '—');
+      assert.ok(trayMenu.items.some((i) => i.label === 'Всё через VPN'));
       await click('toggle');
       await click('profile');
       await click('forget');
       await click('remove');
       assert.equal(await js("document.querySelector('h1').textContent"), 'Добавьте VPN');
-      console.log('UI smoke passed (simulated network and storage)');
-      app.exit(0);
+      await click('manual');
+      await js(`document.querySelector('#config').value=${JSON.stringify(ini)}`);
+      await click('parse');
+      await click('all');
+      await click('save');
+      await wait(130);
+      win.close();
+      assert.equal(stops, 2);
+      app.once('will-quit', () => {
+        if (stops !== 3) process.exitCode = 1;
+        else
+          console.log(
+            'UI smoke passed including close, restore, traffic history and tray quit (simulated network and storage)',
+          );
+      });
+      trayClick('Выйти из Torch VPN');
     } catch (e) {
       console.error(e, await js('document.body.innerText'));
       app.exit(1);
